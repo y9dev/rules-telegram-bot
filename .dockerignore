@@ -1,2 +1,8 @@
 .env
 .rules-*.tmp
+.git
+bot
+bot.exe
+dist/
+changelog.json
+data/changelog.json

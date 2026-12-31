@@ -21,7 +21,10 @@ func AdminChapterList(globalVisible bool, chapters []AdminChapter, page, pages i
 		header += "\n⚠️ Правила СКРЫТЫ глобально (/rules_toggle чтобы вернуть)"
 	}
 	if len(chapters) == 0 {
-		return Message{Text: header + "\n\nГлав пока нет."}
+		return Message{
+			Text:   header + "\n\nГлав пока нет.",
+			Markup: markup([]models.InlineKeyboardButton{button("📢 Уведомление об изменениях", CbAdminNotify(owner))}),
+		}
 	}
 	var rows [][]models.InlineKeyboardButton
 	for _, c := range chapters {
@@ -36,6 +39,7 @@ func AdminChapterList(globalVisible bool, chapters []AdminChapter, page, pages i
 	}
 	prev, next := pageNav(page, pages, func(p int) string { return CbAdminPage(p, owner) })
 	rows = pager(rows, page, pages, prev, next)
+	rows = append(rows, []models.InlineKeyboardButton{button("📢 Уведомление об изменениях", CbAdminNotify(owner))})
 	text := header
 	if pages > 1 {
 		text += fmt.Sprintf("\nСтраница %d/%d", page+1, pages)

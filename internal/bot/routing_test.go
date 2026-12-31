@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,9 +24,14 @@ func newRoutingHandler(t *testing.T) *Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
+	history, err := rules.LoadHistory(filepath.Join(t.TempDir(), "changelog.json"), store.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &Handler{
-		cfg:      &config.Config{TargetChatID: -100, AdminIDs: map[int64]struct{}{7: {}}},
+		cfg:      &config.Config{TargetChatIDs: []int64{-100}, AdminIDs: map[int64]struct{}{7: {}}},
 		store:    store,
+		history:  history,
 		sessions: NewSessions(),
 	}
 }
@@ -46,7 +52,10 @@ func TestMatchRules(t *testing.T) {
 		"Правила": true, "правила": true, "ПРАВИЛА": true, "  Правила  ": true,
 		"rules": true, "Rules": true, "RULES": true,
 		"/rules": true, "/start": true, "/rules@mybot": true, "/start@mybot": true,
-		"/rules_admin": false, "/rules_toggle": false,
+		// "правила <текст>" is a search command with the same match.
+		"правила предупреждение": true, "правила 1.2": true, "rules спам": true,
+		"/rules спам": true, "/start оск": true, "/rules@mybot оск": true,
+		"/rules_admin": false, "/rules_toggle": false, "/rules_notify": false,
 		"правила676767": false, "привет": false, "": false, "правила!": false,
 	}
 	for text, want := range cases {
@@ -109,16 +118,107 @@ func TestMatchPendingInputPriority(t *testing.T) {
 	}
 }
 
+func TestExtractRulesQuery(t *testing.T) {
+	cases := map[string]string{
+		"правила": "",
+		"правила предупреждение": "предупреждение",
+		"Правила  1.2":           "1.2",
+		"/rules@mybot спам":      "спам",
+		"/start":                 "",
+	}
+	for text, want := range cases {
+		got, ok := extractRulesQuery(text)
+		if !ok || got != want {
+			t.Errorf("extractRulesQuery(%q) = %q, %v; want %q, true", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"правила676767", "/rules_admin", "/rules_notify", "привет"} {
+		if _, ok := extractRulesQuery(text); ok {
+			t.Errorf("extractRulesQuery(%q) must not match", text)
+		}
+	}
+}
+
+// A search pending started in one chat must not consume messages elsewhere.
+func TestMatchPendingSearchChatScope(t *testing.T) {
+	h := newRoutingHandler(t)
+	h.sessions.Set(5, Pending{Kind: PendingSearch, ChatID: -100})
+	if !h.matchPendingInput(msgUpdate("спам", -100, 5)) {
+		t.Fatal("same chat: must match")
+	}
+	if h.matchPendingInput(msgUpdate("спам", -200, 5)) {
+		t.Fatal("other chat: must not match")
+	}
+	if h.matchPendingInput(msgUpdate("спам", -100, 9)) {
+		t.Fatal("other user: must not match")
+	}
+}
+
+func TestAllowedChats(t *testing.T) {
+	h := newRoutingHandler(t)
+	// Configured target chat (type unset in helper) is allowed.
+	if !h.isAllowedChat(msgUpdate("/start", -100, 5)) {
+		t.Fatal("target chat must be allowed")
+	}
+	// Other group/supergroup is not.
+	otherGroup := msgUpdate("/start", -200, 5)
+	otherGroup.Message.Chat.Type = models.ChatType("supergroup")
+	if h.isAllowedChat(otherGroup) {
+		t.Fatal("non-target supergroup must be rejected")
+	}
+	// DM (private) messages and callbacks are allowed.
+	dm := msgUpdate("/start", 5, 5)
+	dm.Message.Chat.Type = models.ChatTypePrivate
+	if !h.isAllowedChat(dm) {
+		t.Fatal("private DM must be allowed")
+	}
+	dmCb := &models.Update{CallbackQuery: &models.CallbackQuery{
+		ID:   "1",
+		From: models.User{ID: 5},
+		Message: models.MaybeInaccessibleMessage{Message: &models.Message{
+			Chat: models.Chat{ID: 5, Type: models.ChatTypePrivate},
+		}},
+		Data: i18n.CbUserChapter(0, 5),
+	}}
+	if !h.isAllowedChat(dmCb) {
+		t.Fatal("DM callback must be allowed")
+	}
+}
+
+func TestClassifyDMError(t *testing.T) {
+	cases := map[string]i18n.DMOutcome{
+		"403 Forbidden: bot was blocked by the user":                 i18n.DMBlocked,
+		"403 Forbidden: bot can't initiate conversation with a user": i18n.DMStartNeeded,
+		"400 Bad Request: chat not found":                            i18n.DMStartNeeded,
+		"network timeout":                                            i18n.DMStartNeeded,
+	}
+	for msg, want := range cases {
+		if got := classifyDMError(errors.New(msg)); got != want {
+			t.Errorf("classifyDMError(%q) = %v, want %v", msg, got, want)
+		}
+	}
+	if !isDMForbidden(errors.New("bot can't initiate conversation with a user")) {
+		t.Fatal("cant-initiate must be forbidden")
+	}
+	if isDMForbidden(errors.New("network timeout")) {
+		t.Fatal("network error must not be forbidden")
+	}
+}
+
 // Callback payloads built by i18n must hit exactly one registered prefix.
 func TestCallbackPrefixesDisjoint(t *testing.T) {
 	const owner int64 = 777
 	samples := []string{
 		i18n.CbUserChapter(3, owner), i18n.CbUserPage(1, owner), i18n.CbUserBack(owner),
+		i18n.CbUserSearch(owner), i18n.CbUserResults(owner), i18n.CbUserHit(1, 2, owner),
+		i18n.CbUserHistory(owner), i18n.CbUserHistoryPage(2, owner),
 		i18n.CbAdminBack(owner), i18n.CbAdminOpen(0, owner), i18n.CbAdminPage(2, owner),
 		i18n.CbAdminToggleChapter(1, owner), i18n.CbAdminDeleteChapter(1, owner),
 		i18n.CbAdminDeleteChapterOK(1, owner), i18n.CbAdminItemsPage(1, 2, owner),
 		i18n.CbAdminEditItem(1, 2, owner), i18n.CbAdminToggleItem(1, 2, owner),
 		i18n.CbAdminDeleteItem(1, 2, owner), i18n.CbAdminDeleteItemOK(1, 2, owner),
+		i18n.CbAdminNotify(owner), i18n.CbAdminNotifyWrite(owner),
+		i18n.CbAdminNotifySend(owner), i18n.CbAdminNotifyBack(owner),
 	}
 	for _, s := range samples {
 		hits := 0

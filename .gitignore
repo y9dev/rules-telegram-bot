@@ -3,3 +3,7 @@
 ./bot.exe
 *.tmp
 .rules-*.tmp
+changelog.json
+data/*
+!data/.gitkeep
+dist/

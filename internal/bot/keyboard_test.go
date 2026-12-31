@@ -32,6 +32,40 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+func TestSessionsPeekClearIfAndSearchQuery(t *testing.T) {
+	s := NewSessions()
+	s.Set(1, Pending{Kind: PendingSearch, ChatID: -100})
+	p, ok := s.Peek(1)
+	if !ok || p.Kind != PendingSearch {
+		t.Fatalf("peek: %+v %v", p, ok)
+	}
+	s.ClearIf(1, PendingItem)
+	if !s.Has(1) {
+		t.Fatal("ClearIf with wrong kind must keep pending")
+	}
+	s.ClearIf(1, PendingSearch)
+	if s.Has(1) {
+		t.Fatal("ClearIf with kind must drop pending")
+	}
+	if _, ok := s.SearchQuery(1); ok {
+		t.Fatal("no query expected")
+	}
+	s.SetSearchQuery(1, "оск")
+	if q, ok := s.SearchQuery(1); !ok || q != "оск" {
+		t.Fatalf("query: %q %v", q, ok)
+	}
+	s.SetSearchQuery(1, "")
+	if _, ok := s.SearchQuery(1); ok {
+		t.Fatal("empty query must report not-found")
+	}
+	// Notify draft peek (confirm state doesn't consume).
+	s.Set(2, Pending{Kind: PendingNotifyConfirm, Text: "draft"})
+	p, ok = s.Peek(2)
+	if !ok || p.Text != "draft" || !p.isNotify() {
+		t.Fatalf("notify peek: %+v %v", p, ok)
+	}
+}
+
 func TestPageOf(t *testing.T) {
 	if pageOf(0, 10) != 0 || pageOf(10, 10) != 1 || pageOf(25, 10) != 2 {
 		t.Fatal("bad page calc")

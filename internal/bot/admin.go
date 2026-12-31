@@ -46,6 +46,8 @@ func (h *Handler) handleUserBack(ctx context.Context, b *tgbot.Bot, u *models.Up
 		return
 	}
 	h.answerCb(ctx, cbID, "")
+	// Leaving via "К главам" cancels a pending search prompt.
+	h.sessions.ClearIf(presser, PendingSearch)
 	h.renderUserChaptersEdit(ctx, chatID, msgID, 0, presser)
 }
 
@@ -169,8 +171,9 @@ func (h *Handler) handleAdminEditItem(ctx context.Context, b *tgbot.Bot, u *mode
 	}
 	h.sessions.Set(presser, Pending{Kind: PendingItem, Chapter: ch, Item: it, ChatID: chatID})
 	h.answerCb(ctx, cbID, "Жду новый текст")
-	m := i18n.EditItemPrompt(ch+1, it+1)
-	h.sendText(ctx, chatID, m.Text)
+	if !h.sendRich(ctx, chatID, i18n.EditItemPromptHTML(ch+1, it+1)) {
+		h.sendText(ctx, chatID, i18n.EditItemPrompt(ch+1, it+1).Text)
+	}
 }
 
 func (h *Handler) handleAdminToggleItem(ctx context.Context, b *tgbot.Bot, u *models.Update) {
@@ -268,7 +271,7 @@ func (h *Handler) renderAdminChapters(ctx context.Context, chatID int64, msgIDOr
 		chapters = append(chapters, i18n.AdminChapter{Index: ci, Title: r.Chapters[ci].Title, Visible: r.Chapters[ci].Visible})
 	}
 	m := i18n.AdminChapterList(r.Visible, chapters, page, pages, owner)
-	h.sendOrEdit(ctx, chatID, msgID, sendNew, m.Text, m.Markup)
+	h.sendRichOrEdit(ctx, chatID, msgID, sendNew, i18n.AdminChapterListHTML(r.Visible, chapters, page, pages, owner), m)
 }
 
 // renderAdminItems shows items of one chapter with pagination.
@@ -292,7 +295,7 @@ func (h *Handler) renderAdminItems(ctx context.Context, chatID int64, msgID, chI
 		items = append(items, i18n.AdminItem{Index: i, Text: ch.Items[i].Text, Visible: ch.Items[i].Visible})
 	}
 	m := i18n.AdminItemList(chIdx, ch.Title, ch.Visible, items, page, pages, owner)
-	h.sendOrEdit(ctx, chatID, msgID, sendNew, m.Text, m.Markup)
+	h.sendRichOrEdit(ctx, chatID, msgID, sendNew, i18n.AdminItemListHTML(chIdx, ch.Title, items, page, pages, owner), m)
 }
 
 func (h *Handler) renderConfirmChapterDelete(ctx context.Context, chatID int64, msgID, idx int, owner int64) {
@@ -302,10 +305,10 @@ func (h *Handler) renderConfirmChapterDelete(ctx context.Context, chatID int64, 
 		title = r.Chapters[idx].Title
 	}
 	m := i18n.ConfirmDeleteChapter(idx, title, owner)
-	h.editMsg(ctx, chatID, msgID, m.Text, m.Markup)
+	h.sendRichOrEdit(ctx, chatID, msgID, false, i18n.ConfirmDeleteChapterHTML(idx, title, owner), m)
 }
 
 func (h *Handler) renderConfirmItemDelete(ctx context.Context, chatID int64, msgID, chIdx, itemIdx int, owner int64) {
 	m := i18n.ConfirmDeleteItem(chIdx, itemIdx, owner)
-	h.editMsg(ctx, chatID, msgID, m.Text, m.Markup)
+	h.sendRichOrEdit(ctx, chatID, msgID, false, i18n.ConfirmDeleteItemHTML(chIdx, itemIdx, owner), m)
 }

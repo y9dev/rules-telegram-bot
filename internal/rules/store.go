@@ -105,16 +105,21 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
+// cloneRules returns a deep copy of r for safe sharing across goroutines.
+func cloneRules(r Rules) Rules {
+	out := r
+	out.Chapters = append([]Chapter(nil), r.Chapters...)
+	for i := range out.Chapters {
+		out.Chapters[i].Items = append([]Item(nil), r.Chapters[i].Items...)
+	}
+	return out
+}
+
 // Snapshot returns a deep copy for safe rendering.
 func (s *Store) Snapshot() Rules {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := s.data
-	out.Chapters = append([]Chapter(nil), s.data.Chapters...)
-	for i := range out.Chapters {
-		out.Chapters[i].Items = append([]Item(nil), s.data.Chapters[i].Items...)
-	}
-	return out
+	return cloneRules(s.data)
 }
 
 // Update mutates the document under a write lock and persists it atomically.
@@ -128,29 +133,35 @@ func (s *Store) Update(fn func(*Rules) error) error {
 }
 
 func (s *Store) saveLocked() error {
-	raw, err := json.MarshalIndent(s.data, "", "  ")
+	return writeJSONAtomic(s.path, s.data)
+}
+
+// writeJSONAtomic marshals v indented and replaces path via temp+rename,
+// so a crash mid-write never leaves a truncated document behind.
+func writeJSONAtomic(path string, v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal rules: %w", err)
+		return fmt.Errorf("marshal %s: %w", path, err)
 	}
 	raw = append(raw, '\n')
-	dir := filepath.Dir(s.path)
+	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".rules-*.tmp")
 	if err != nil {
-		return fmt.Errorf("create temp rules file: %w", err)
+		return fmt.Errorf("create temp file: %w", err)
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(raw); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("write temp rules file: %w", err)
+		return fmt.Errorf("write temp file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("close temp rules file: %w", err)
+		return fmt.Errorf("close temp file: %w", err)
 	}
-	if err := os.Rename(tmpName, s.path); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("replace rules file: %w", err)
+		return fmt.Errorf("replace file: %w", err)
 	}
 	return nil
 }

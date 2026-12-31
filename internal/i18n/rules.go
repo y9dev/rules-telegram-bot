@@ -31,6 +31,9 @@ func RulesList(title string, chapters []ChapterButton, page, pages int, owner in
 			button(fmt.Sprintf("%d. %s", c.Index+1, c.Title), CbUserChapter(c.Index, owner)),
 		})
 	}
+	rows = append(rows, []models.InlineKeyboardButton{
+		button("🕘 Что изменилось?", CbUserHistory(owner)),
+	})
 	prev, next := pageNav(page, pages, func(p int) string { return CbUserPage(p, owner) })
 	rows = pager(rows, page, pages, prev, next)
 	text := title
@@ -65,7 +68,7 @@ func ChapterDetail(chapterNum int, title string, items []RuleLine, owner int64) 
 
 // RulesHidden is shown to users when the global toggle is off.
 func RulesHidden() Message {
-	return Message{Text: "🚫 Правила временно скрыты администратором."}
+	return Message{Text: "🚫 Правила сейчас недоступны"}
 }
 
 // ChapterUnavailable replaces the chapter view for hidden/bad indexes.

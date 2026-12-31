@@ -19,6 +19,7 @@ const (
 	adminPanelText  = "/rules_admin"
 	globalToggleTxt = "/rules_toggle"
 	adminTitleCmd   = "/admin_title"
+	notifyCmdText   = "/rules_notify"
 	rulesWord       = "правила"
 	rulesWordEn     = "rules"
 )
@@ -26,8 +27,10 @@ const (
 // Handler owns bot dependencies and routing.
 type Handler struct {
 	bot      *tgbot.Bot
+	username string
 	cfg      *config.Config
 	store    *rules.Store
+	history  *rules.HistoryStore
 	sessions *Sessions
 }
 
@@ -37,8 +40,11 @@ type Handler struct {
 // handler wins, the default handler fires only when nothing matches.
 // Registration order therefore matters: the pending-input matcher goes first
 // so the next message from an editing admin is consumed as new item text.
-func New(cfg *config.Config, store *rules.Store) (*tgbot.Bot, *Handler, error) {
-	h := &Handler{cfg: cfg, store: store, sessions: NewSessions()}
+func New(cfg *config.Config, store *rules.Store, history *rules.HistoryStore) (*tgbot.Bot, *Handler, error) {
+	if history == nil {
+		return nil, nil, fmt.Errorf("create bot: history store is required")
+	}
+	h := &Handler{cfg: cfg, store: store, history: history, sessions: NewSessions()}
 	b, err := tgbot.New(cfg.BotToken,
 		tgbot.WithDefaultHandler(h.onDefault),
 		tgbot.WithMiddlewares(h.chatGate),
@@ -47,6 +53,9 @@ func New(cfg *config.Config, store *rules.Store) (*tgbot.Bot, *Handler, error) {
 		return nil, nil, fmt.Errorf("create bot: %w", err)
 	}
 	h.bot = b
+	if me, err := b.GetMe(context.Background()); err == nil {
+		h.username = me.Username
+	}
 	h.registerHandlers(b)
 	return b, h, nil
 }
@@ -62,6 +71,7 @@ func (h *Handler) registerHandlers(b *tgbot.Bot) {
 	b.RegisterHandlerMatchFunc(h.matchAdminPanel, h.handleAdminPanel, h.requireAdmin)
 	b.RegisterHandlerMatchFunc(h.matchGlobalToggle, h.handleGlobalToggle, h.requireAdmin)
 	b.RegisterHandlerMatchFunc(h.matchAdminTitle, h.handleAdminTitle, h.requireAdmin)
+	b.RegisterHandlerMatchFunc(h.matchRulesNotifyCmd, h.handleRulesNotifyCmd, h.requireAdmin)
 	b.RegisterHandlerMatchFunc(h.matchRules, h.handleRules)
 
 	// User callbacks.
@@ -69,6 +79,11 @@ func (h *Handler) registerHandlers(b *tgbot.Bot) {
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserChapter, tgbot.MatchTypePrefix, h.handleUserChapter)
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserPage, tgbot.MatchTypePrefix, h.handleUserPage)
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserBack, tgbot.MatchTypePrefix, h.handleUserBack)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserSearch, tgbot.MatchTypePrefix, h.handleUserSearch)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserResults, tgbot.MatchTypePrefix, h.handleUserResults)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHit, tgbot.MatchTypePrefix, h.handleUserHit)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistoryPg, tgbot.MatchTypePrefix, h.handleUserHistoryPage)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistory, tgbot.MatchTypePrefix, h.handleUserHistory)
 
 	// Admin callbacks. Prefixes are disjoint by construction
 	// ("a:del:" never prefixes "a:delok:", etc. — see TestCallbackPrefixesDisjoint).
@@ -83,18 +98,41 @@ func (h *Handler) registerHandlers(b *tgbot.Bot) {
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminVisItem, tgbot.MatchTypePrefix, h.handleAdminToggleItem, h.requireAdmin)
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItem, tgbot.MatchTypePrefix, h.handleAdminAskDeleteItem, h.requireAdmin)
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItemOK, tgbot.MatchTypePrefix, h.handleAdminConfirmDeleteItem, h.requireAdmin)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotify, tgbot.MatchTypePrefix, h.handleAdminNotifyOpen, h.requireAdmin)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyW, tgbot.MatchTypePrefix, h.handleAdminNotifyWrite, h.requireAdmin)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifySend, tgbot.MatchTypePrefix, h.handleAdminNotifySend, h.requireAdmin)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyBack, tgbot.MatchTypePrefix, h.handleAdminNotifyBack, h.requireAdmin)
 }
 
 // --- middlewares ---
 
-// chatGate is a global middleware: only the target chat is served.
+// chatGate is a global middleware: configured chats and private chats
+// (DMs with the bot) are served.
 func (h *Handler) chatGate(next tgbot.HandlerFunc) tgbot.HandlerFunc {
 	return func(ctx context.Context, b *tgbot.Bot, u *models.Update) {
-		if chat := h.updateChatID(u); chat == 0 || chat != h.cfg.TargetChatID {
+		if !h.isAllowedChat(u) {
 			return
 		}
 		next(ctx, b, u)
 	}
+}
+
+func (h *Handler) isAllowedChat(u *models.Update) bool {
+	chat := h.updateChatID(u)
+	if chat == 0 {
+		return false
+	}
+	return h.cfg.IsTargetChat(chat) || h.updateChatType(u) == models.ChatTypePrivate
+}
+
+func (h *Handler) updateChatType(u *models.Update) models.ChatType {
+	if u.Message != nil {
+		return u.Message.Chat.Type
+	}
+	if u.CallbackQuery != nil && u.CallbackQuery.Message.Message != nil {
+		return u.CallbackQuery.Message.Message.Chat.Type
+	}
+	return ""
 }
 
 // requireAdmin is a per-handler middleware for admin-only handlers.
@@ -162,7 +200,16 @@ func (h *Handler) matchPendingInput(u *models.Update) bool {
 		return false
 	}
 	id, ok := ownerOf(u)
-	return ok && h.sessions.Has(id)
+	if !ok {
+		return false
+	}
+	pend, ok := h.sessions.Peek(id)
+	if !ok {
+		return false
+	}
+	// A pending input only consumes messages in the chat where it started
+	// (ChatID == 0 means unscoped, kept for admin edits in tests).
+	return pend.ChatID == 0 || pend.ChatID == u.Message.Chat.ID
 }
 
 func (h *Handler) matchAdminPanel(u *models.Update) bool {
@@ -194,6 +241,32 @@ func (h *Handler) matchAdminTitle(u *models.Update) bool {
 	return lower == adminTitleCmd || strings.HasPrefix(lower, adminTitleCmd+" ")
 }
 
+// extractRulesQuery parses the rules command and returns the search query
+// after it ("" when the bare command was sent). ok is false for anything
+// that is not exactly "правила"/"rules"/"/rules"/"/start" (optionally with
+// an "@bot" suffix) followed by whitespace.
+func extractRulesQuery(text string) (query string, ok bool) {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return "", false
+	}
+	first, rest := t, ""
+	if idx := strings.IndexFunc(t, func(r rune) bool { return r == ' ' || r == '\t' }); idx >= 0 {
+		first, rest = t[:idx], strings.TrimSpace(t[idx:])
+	}
+	lower := strings.ToLower(first)
+	switch lower {
+	case rulesWord, rulesWordEn, "/rules", "/start":
+		return rest, true
+	}
+	for _, base := range []string{"/rules@", "/start@"} {
+		if strings.HasPrefix(lower, base) && len(lower) > len(base) {
+			return rest, true
+		}
+	}
+	return "", false
+}
+
 func (h *Handler) matchRules(u *models.Update) bool {
 	if _, ok := ownerOf(u); !ok {
 		return false
@@ -202,21 +275,23 @@ func (h *Handler) matchRules(u *models.Update) bool {
 	if !ok {
 		return false
 	}
-	lower := strings.ToLower(t)
-	switch lower {
-	case rulesWord, rulesWordEn, "/rules", "/start":
-		return true
+	_, matched := extractRulesQuery(t)
+	return matched
+}
+
+func (h *Handler) matchRulesNotifyCmd(u *models.Update) bool {
+	if _, ok := ownerOf(u); !ok {
+		return false
 	}
-	return strings.HasPrefix(lower, "/rules@") ||
-		strings.HasPrefix(lower, "/start@") ||
-		strings.HasPrefix(lower, "/rules ") ||
-		strings.HasPrefix(lower, "/start ")
+	t, ok := messageText(u)
+	return ok && strings.ToLower(t) == notifyCmdText
 }
 
 // --- message handlers ---
 
-// handlePendingInput consumes the next text message as new item content.
-// Registered first so it wins over command handlers while an edit is pending.
+// handlePendingInput consumes the next text message according to the
+// pending state: admin edit text, a search query, or a notification draft.
+// Registered first so it wins over command handlers while input is pending.
 func (h *Handler) handlePendingInput(ctx context.Context, b *tgbot.Bot, u *models.Update) {
 	msg := u.Message
 	chatID := msg.Chat.ID
@@ -230,12 +305,29 @@ func (h *Handler) handlePendingInput(ctx context.Context, b *tgbot.Bot, u *model
 	if !ok {
 		return
 	}
-	if !h.cfg.IsAdmin(userID) {
-		h.sendText(ctx, chatID, i18n.AccessDenied().Text)
+	if lower := strings.ToLower(text); lower == "отмена" || lower == "/cancel" {
+		h.cancelPending(ctx, pend, chatID, userID)
 		return
 	}
-	if lower := strings.ToLower(text); lower == "отмена" || lower == "/cancel" {
-		h.sendText(ctx, chatID, i18n.EditCancelled().Text)
+
+	switch pend.Kind {
+	case PendingSearch:
+		h.sessions.SetSearchQuery(userID, text)
+		h.renderSearchResults(ctx, chatID, pend.MsgID, text, userID, pend.MsgID == 0)
+		return
+	case PendingNotify:
+		h.handlePendingNotify(ctx, pend, chatID, userID, text)
+		return
+	case PendingNotifyConfirm:
+		// A draft is waiting for its confirmation button; restore it and
+		// remind instead of treating the message as new text.
+		h.sessions.Set(userID, pend)
+		h.sendText(ctx, chatID, "Сначала нажмите «✅ Отправить во все чаты» или «✏️ Написать заново» под предпросмотром.")
+		return
+	}
+
+	if !h.cfg.IsAdmin(userID) {
+		h.sendText(ctx, chatID, i18n.AccessDenied().Text)
 		return
 	}
 	if pend.Kind == PendingTitle {
@@ -253,6 +345,20 @@ func (h *Handler) handlePendingInput(ctx context.Context, b *tgbot.Bot, u *model
 	}
 	h.sendText(ctx, chatID, i18n.ItemUpdated(pend.Chapter+1, pend.Item+1).Text)
 	h.renderAdminItems(ctx, chatID, msg.ID, pend.Chapter, 0, true, userID)
+}
+
+// cancelPending resolves an explicit "отмена" per pending kind: search and
+// notify flows return their menu message to the parent screen, plain admin
+// edits just confirm the cancellation.
+func (h *Handler) cancelPending(ctx context.Context, pend Pending, chatID int64, userID int64) {
+	switch {
+	case pend.Kind == PendingSearch && pend.MsgID != 0:
+		h.renderUserChaptersEdit(ctx, chatID, pend.MsgID, 0, userID)
+	case pend.isNotify() && pend.MsgID != 0:
+		h.renderNotifyMenu(ctx, chatID, pend.MsgID, false, userID)
+	default:
+		h.sendText(ctx, chatID, i18n.EditCancelled().Text)
+	}
 }
 
 func (h *Handler) handleAdminPanel(ctx context.Context, b *tgbot.Bot, u *models.Update) {
@@ -288,8 +394,10 @@ func (h *Handler) handleAdminTitle(ctx context.Context, b *tgbot.Bot, u *models.
 	}
 	if rest == "" {
 		h.sessions.Set(userID, Pending{Kind: PendingTitle, ChatID: chatID})
-		m := i18n.EditTitlePrompt(h.store.Snapshot().Title)
-		h.sendText(ctx, chatID, m.Text)
+		title := h.store.Snapshot().Title
+		if !h.sendRich(ctx, chatID, i18n.EditTitlePromptHTML(title)) {
+			h.sendText(ctx, chatID, i18n.EditTitlePrompt(title).Text)
+		}
 		return
 	}
 	if err := h.store.SetTitle(rest); err != nil {
@@ -299,12 +407,33 @@ func (h *Handler) handleAdminTitle(ctx context.Context, b *tgbot.Bot, u *models.
 	h.sendText(ctx, chatID, i18n.TitleUpdated().Text)
 }
 
+func (h *Handler) handleRulesNotifyCmd(ctx context.Context, b *tgbot.Bot, u *models.Update) {
+	owner, ok := ownerOf(u)
+	if !ok {
+		return
+	}
+	h.renderNotifyMenu(ctx, u.Message.Chat.ID, 0, true, owner)
+}
+
+// handleRules runs a search when the command carries a query. A bare
+// command in a group goes to the caller's DM; in a DM it renders there.
 func (h *Handler) handleRules(ctx context.Context, b *tgbot.Bot, u *models.Update) {
 	owner, ok := ownerOf(u)
 	if !ok {
 		return
 	}
-	h.renderUserChapters(ctx, u.Message.Chat.ID, 0, true, owner)
+	chatID := u.Message.Chat.ID
+	query, _ := extractRulesQuery(u.Message.Text)
+	if query != "" {
+		h.sessions.SetSearchQuery(owner, query)
+		h.renderSearchResults(ctx, chatID, 0, query, owner, true)
+		return
+	}
+	if h.updateChatType(u) != models.ChatTypePrivate {
+		h.sendLandingToDM(ctx, chatID, owner)
+		return
+	}
+	h.renderUserChapters(ctx, chatID, 0, true, owner)
 }
 
 // onDefault fires only when no handler matches: dismiss spinner, ignore chatter.

@@ -23,10 +23,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("rules: %v", err)
 	}
-	b, _, err := bot.New(cfg, store)
+	history, err := rules.LoadHistory(cfg.ChangelogPath, store.Snapshot())
+	if err != nil {
+		log.Fatalf("changelog: %v", err)
+	}
+	b, _, err := bot.New(cfg, store, history)
 	if err != nil {
 		log.Fatalf("bot: %v", err)
 	}
-	log.Printf("bot started for chat %d (rules: %s)", cfg.TargetChatID, cfg.RulesPath)
+	log.Printf("bot started for %d chat(s) %v (rules: %s)", len(cfg.TargetChatIDs), cfg.TargetChatIDs, cfg.RulesPath)
 	bot.Run(ctx, b)
 }

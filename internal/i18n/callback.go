@@ -15,27 +15,37 @@ const (
 	CbPUserBack  = "u:back"
 	CbPAdminBack = "a:back"
 
-	CbPUserChapter    = "u:ch:"
-	CbPUserPage       = "u:pg:"
-	CbPAdminOpen      = "a:open:"
-	CbPAdminPage      = "a:pg:"
-	CbPAdminVis       = "a:vis:"
-	CbPAdminDel       = "a:del:"
-	CbPAdminDelOK     = "a:delok:"
-	CbPAdminItems     = "a:i:"
-	CbPAdminEditItem  = "a:ie:"
-	CbPAdminVisItem   = "a:iv:"
-	CbPAdminDelItem   = "a:id:"
-	CbPAdminDelItemOK = "a:idok:"
+	CbPUserChapter     = "u:ch:"
+	CbPUserPage        = "u:pg:"
+	CbPUserSearch      = "u:search"
+	CbPUserResults     = "u:results"
+	CbPUserHit         = "u:hit:"
+	CbPUserHistory     = "u:hist"
+	CbPUserHistoryPg   = "u:hpg:"
+	CbPAdminOpen       = "a:open:"
+	CbPAdminPage       = "a:pg:"
+	CbPAdminVis        = "a:vis:"
+	CbPAdminDel        = "a:del:"
+	CbPAdminDelOK      = "a:delok:"
+	CbPAdminItems      = "a:i:"
+	CbPAdminEditItem   = "a:ie:"
+	CbPAdminVisItem    = "a:iv:"
+	CbPAdminDelItem    = "a:id:"
+	CbPAdminDelItemOK  = "a:idok:"
+	CbPAdminNotify     = "a:notify"
+	CbPAdminNotifyW    = "a:nwrite"
+	CbPAdminNotifySend = "a:nsend"
+	CbPAdminNotifyBack = "a:nback"
 )
 
 // CallbackPrefixes lists every MatchTypePrefix pattern registered for
 // callbacks. They are disjoint by construction — no payload matches two.
 var CallbackPrefixes = []string{
 	CbPUserBack, CbPAdminBack,
-	CbPUserChapter, CbPUserPage,
+	CbPUserChapter, CbPUserPage, CbPUserSearch, CbPUserResults, CbPUserHit, CbPUserHistory, CbPUserHistoryPg,
 	CbPAdminOpen, CbPAdminPage, CbPAdminVis, CbPAdminDel, CbPAdminDelOK,
 	CbPAdminItems, CbPAdminEditItem, CbPAdminVisItem, CbPAdminDelItem, CbPAdminDelItemOK,
+	CbPAdminNotify, CbPAdminNotifyW, CbPAdminNotifySend, CbPAdminNotifyBack,
 }
 
 // OwnerSuffix appends ":<owner>" to a base payload.
@@ -65,6 +75,19 @@ func CbUserChapter(idx int, owner int64) string {
 func CbUserPage(page int, owner int64) string {
 	return OwnerSuffix(fmt.Sprintf("%s%d", CbPUserPage, page), owner)
 }
+func CbUserSearch(owner int64) string  { return OwnerSuffix(CbPUserSearch, owner) }
+func CbUserResults(owner int64) string { return OwnerSuffix(CbPUserResults, owner) }
+func CbUserHit(ch, item int, owner int64) string {
+	return OwnerSuffix(fmt.Sprintf("%s%d:%d", CbPUserHit, ch, item), owner)
+}
+func CbUserHistory(owner int64) string { return OwnerSuffix(CbPUserHistory, owner) }
+func CbUserHistoryPage(page int, owner int64) string {
+	return OwnerSuffix(fmt.Sprintf("%s%d", CbPUserHistoryPg, page), owner)
+}
+func CbAdminNotify(owner int64) string      { return OwnerSuffix(CbPAdminNotify, owner) }
+func CbAdminNotifyWrite(owner int64) string { return OwnerSuffix(CbPAdminNotifyW, owner) }
+func CbAdminNotifySend(owner int64) string  { return OwnerSuffix(CbPAdminNotifySend, owner) }
+func CbAdminNotifyBack(owner int64) string  { return OwnerSuffix(CbPAdminNotifyBack, owner) }
 func CbAdminOpen(idx int, owner int64) string {
 	return OwnerSuffix(fmt.Sprintf("%s%d", CbPAdminOpen, idx), owner)
 }
