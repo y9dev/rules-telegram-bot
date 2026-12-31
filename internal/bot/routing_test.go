@@ -120,7 +120,8 @@ func TestMatchPendingInputPriority(t *testing.T) {
 
 func TestExtractRulesQuery(t *testing.T) {
 	cases := map[string]string{
-		"правила": "",
+		"правила":                "",
+		"Правила хуй хуй":        "хуй хуй",
 		"правила предупреждение": "предупреждение",
 		"Правила  1.2":           "1.2",
 		"/rules@mybot спам":      "спам",

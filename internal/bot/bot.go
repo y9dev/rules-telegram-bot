@@ -68,40 +68,40 @@ func Run(ctx context.Context, b *tgbot.Bot) {
 func (h *Handler) registerHandlers(b *tgbot.Bot) {
 	// Message text handlers (first match wins — order matters).
 	b.RegisterHandlerMatchFunc(h.matchPendingInput, h.handlePendingInput)
-	b.RegisterHandlerMatchFunc(h.matchAdminPanel, h.handleAdminPanel, h.requireAdmin)
+	b.RegisterHandlerMatchFunc(h.matchAdminPanel, h.handleAdminPanel, h.adminPrivateOnly)
 	b.RegisterHandlerMatchFunc(h.matchGlobalToggle, h.handleGlobalToggle, h.requireAdmin)
 	b.RegisterHandlerMatchFunc(h.matchAdminTitle, h.handleAdminTitle, h.requireAdmin)
-	b.RegisterHandlerMatchFunc(h.matchRulesNotifyCmd, h.handleRulesNotifyCmd, h.requireAdmin)
+	b.RegisterHandlerMatchFunc(h.matchRulesNotifyCmd, h.handleRulesNotifyCmd, h.adminPrivateOnly)
 	b.RegisterHandlerMatchFunc(h.matchRules, h.handleRules)
 
 	// User callbacks.
 	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, "noop", tgbot.MatchTypeExact, h.handleNoop)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserChapter, tgbot.MatchTypePrefix, h.handleUserChapter)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserPage, tgbot.MatchTypePrefix, h.handleUserPage)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserBack, tgbot.MatchTypePrefix, h.handleUserBack)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserSearch, tgbot.MatchTypePrefix, h.handleUserSearch)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserResults, tgbot.MatchTypePrefix, h.handleUserResults)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHit, tgbot.MatchTypePrefix, h.handleUserHit)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistoryPg, tgbot.MatchTypePrefix, h.handleUserHistoryPage)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistory, tgbot.MatchTypePrefix, h.handleUserHistory)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserChapter, tgbot.MatchTypePrefix, h.handleUserChapter, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserPage, tgbot.MatchTypePrefix, h.handleUserPage, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserBack, tgbot.MatchTypePrefix, h.handleUserBack, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserSearch, tgbot.MatchTypePrefix, h.handleUserSearch, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserResults, tgbot.MatchTypePrefix, h.handleUserResults, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHit, tgbot.MatchTypePrefix, h.handleUserHit, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistoryPg, tgbot.MatchTypePrefix, h.handleUserHistoryPage, h.dmOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPUserHistory, tgbot.MatchTypePrefix, h.handleUserHistory, h.dmOnly)
 
 	// Admin callbacks. Prefixes are disjoint by construction
 	// ("a:del:" never prefixes "a:delok:", etc. — see TestCallbackPrefixesDisjoint).
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminBack, tgbot.MatchTypePrefix, h.handleAdminBack, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminOpen, tgbot.MatchTypePrefix, h.handleAdminOpenChapter, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminPage, tgbot.MatchTypePrefix, h.handleAdminPage, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminVis, tgbot.MatchTypePrefix, h.handleAdminToggleChapter, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDel, tgbot.MatchTypePrefix, h.handleAdminAskDeleteChapter, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelOK, tgbot.MatchTypePrefix, h.handleAdminConfirmDeleteChapter, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminItems, tgbot.MatchTypePrefix, h.handleAdminItemsPage, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminEditItem, tgbot.MatchTypePrefix, h.handleAdminEditItem, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminVisItem, tgbot.MatchTypePrefix, h.handleAdminToggleItem, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItem, tgbot.MatchTypePrefix, h.handleAdminAskDeleteItem, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItemOK, tgbot.MatchTypePrefix, h.handleAdminConfirmDeleteItem, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotify, tgbot.MatchTypePrefix, h.handleAdminNotifyOpen, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyW, tgbot.MatchTypePrefix, h.handleAdminNotifyWrite, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifySend, tgbot.MatchTypePrefix, h.handleAdminNotifySend, h.requireAdmin)
-	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyBack, tgbot.MatchTypePrefix, h.handleAdminNotifyBack, h.requireAdmin)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminBack, tgbot.MatchTypePrefix, h.handleAdminBack, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminOpen, tgbot.MatchTypePrefix, h.handleAdminOpenChapter, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminPage, tgbot.MatchTypePrefix, h.handleAdminPage, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminVis, tgbot.MatchTypePrefix, h.handleAdminToggleChapter, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDel, tgbot.MatchTypePrefix, h.handleAdminAskDeleteChapter, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelOK, tgbot.MatchTypePrefix, h.handleAdminConfirmDeleteChapter, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminItems, tgbot.MatchTypePrefix, h.handleAdminItemsPage, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminEditItem, tgbot.MatchTypePrefix, h.handleAdminEditItem, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminVisItem, tgbot.MatchTypePrefix, h.handleAdminToggleItem, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItem, tgbot.MatchTypePrefix, h.handleAdminAskDeleteItem, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminDelItemOK, tgbot.MatchTypePrefix, h.handleAdminConfirmDeleteItem, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotify, tgbot.MatchTypePrefix, h.handleAdminNotifyOpen, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyW, tgbot.MatchTypePrefix, h.handleAdminNotifyWrite, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifySend, tgbot.MatchTypePrefix, h.handleAdminNotifySend, h.adminPrivateOnly)
+	b.RegisterHandler(tgbot.HandlerTypeCallbackQueryData, i18n.CbPAdminNotifyBack, tgbot.MatchTypePrefix, h.handleAdminNotifyBack, h.adminPrivateOnly)
 }
 
 // --- middlewares ---
@@ -141,13 +141,30 @@ func (h *Handler) requireAdmin(next tgbot.HandlerFunc) tgbot.HandlerFunc {
 		if !h.cfg.IsAdmin(h.updateUserID(u)) {
 			if u.CallbackQuery != nil {
 				h.answerCb(ctx, u.CallbackQuery.ID, i18n.AccessDeniedAck())
-			} else if chat := h.updateChatID(u); chat != 0 {
+			} else if chat := h.updateChatID(u); chat != 0 && h.updateChatType(u) == models.ChatTypePrivate {
+				// Group chats stay silent: a denial there would spam the chat
+				// every time a regular member types an admin command.
 				h.sendText(ctx, chat, i18n.AccessDenied().Text)
 			}
 			return
 		}
 		next(ctx, b, u)
 	}
+}
+
+// adminPrivateOnly keeps admin menus out of group chats. An admin pressing
+// one in a group gets the panel in their DM and the group gets the pointer.
+func (h *Handler) adminPrivateOnly(next tgbot.HandlerFunc) tgbot.HandlerFunc {
+	return h.requireAdmin(func(ctx context.Context, b *tgbot.Bot, u *models.Update) {
+		if h.updateChatType(u) == models.ChatTypePrivate {
+			next(ctx, b, u)
+			return
+		}
+		if u.CallbackQuery != nil {
+			h.answerCb(ctx, u.CallbackQuery.ID, "")
+		}
+		h.openAdminInDM(ctx, h.updateChatID(u), u, h.updateUserID(u))
+	})
 }
 
 // --- update field helpers ---
@@ -415,8 +432,9 @@ func (h *Handler) handleRulesNotifyCmd(ctx context.Context, b *tgbot.Bot, u *mod
 	h.renderNotifyMenu(ctx, u.Message.Chat.ID, 0, true, owner)
 }
 
-// handleRules runs a search when the command carries a query. A bare
-// command in a group goes to the caller's DM; in a DM it renders there.
+// handleRules runs a search when the command carries a query. In a group
+// both the search and the bare command deliver to the caller's DM, so rule
+// text never appears in the chat; in a DM they render right there.
 func (h *Handler) handleRules(ctx context.Context, b *tgbot.Bot, u *models.Update) {
 	owner, ok := ownerOf(u)
 	if !ok {
@@ -424,16 +442,34 @@ func (h *Handler) handleRules(ctx context.Context, b *tgbot.Bot, u *models.Updat
 	}
 	chatID := u.Message.Chat.ID
 	query, _ := extractRulesQuery(u.Message.Text)
+	if h.updateChatType(u) != models.ChatTypePrivate {
+		if query != "" {
+			h.sessions.SetSearchQuery(owner, query)
+			h.sendSearchToDM(ctx, chatID, owner, query)
+			return
+		}
+		h.sendLandingToDM(ctx, chatID, owner)
+		return
+	}
 	if query != "" {
 		h.sessions.SetSearchQuery(owner, query)
 		h.renderSearchResults(ctx, chatID, 0, query, owner, true)
 		return
 	}
-	if h.updateChatType(u) != models.ChatTypePrivate {
-		h.sendLandingToDM(ctx, chatID, owner)
-		return
-	}
 	h.renderUserChapters(ctx, chatID, 0, true, owner)
+}
+
+// dmOnly keeps rules screens out of group chats: a user button pressed in a
+// group opens the presser's DM landing and the group gets the DM pointer.
+func (h *Handler) dmOnly(next tgbot.HandlerFunc) tgbot.HandlerFunc {
+	return func(ctx context.Context, b *tgbot.Bot, u *models.Update) {
+		if h.updateChatType(u) == models.ChatTypePrivate {
+			next(ctx, b, u)
+			return
+		}
+		h.answerCb(ctx, u.CallbackQuery.ID, "")
+		h.sendLandingToDM(ctx, h.updateChatID(u), h.updateUserID(u))
+	}
 }
 
 // onDefault fires only when no handler matches: dismiss spinner, ignore chatter.

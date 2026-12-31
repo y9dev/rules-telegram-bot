@@ -147,8 +147,13 @@ func (h *Handler) handleAdminNotifySend(ctx context.Context, b *tgbot.Bot, u *mo
 	if !ok {
 		return
 	}
-	pend, exists := h.sessions.Peek(presser)
+	// Take (not Peek) so a double press cannot broadcast the draft twice:
+	// callbacks run concurrently and the second press finds nothing.
+	pend, exists := h.sessions.Take(presser)
 	if !exists || pend.Kind != PendingNotifyConfirm || pend.Text == "" {
+		if exists {
+			h.sessions.Set(presser, pend)
+		}
 		h.answerCb(ctx, cbID, "Нет готового уведомления")
 		h.renderNotifyMenu(ctx, chatID, msgID, false, presser)
 		return
@@ -174,15 +179,15 @@ func (h *Handler) handleAdminNotifySend(ctx context.Context, b *tgbot.Bot, u *mo
 		// Nothing announced: keep the draft so the admin can fix the cause
 		// (e.g. bot not a member) and retry from the preview.
 		h.answerCb(ctx, cbID, "Не удалось отправить ни в один чат")
+		h.sessions.Set(presser, pend)
 		changeCount := len(h.historyDiff())
 		m := i18n.NotifyPreview(pend.Text, changeCount, total, presser)
 		h.sendRichOrEdit(ctx, chatID, msgID, false, i18n.NotifyPreviewHTML(pend.Text, changeCount, total, presser), m)
 		return
 	}
 
-	// The announcement is out; freeze the revision. Clearing the draft
-	// either way prevents a duplicate broadcast on retry.
-	h.sessions.Clear(presser)
+	// The announcement is out; freeze the revision. The draft was already
+	// taken above, so a retry cannot broadcast it twice.
 	at := time.Now()
 	if h.history == nil {
 		m := i18n.NotifyPublishFailed(sent, total, errNoHistory, presser)

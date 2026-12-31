@@ -10,28 +10,33 @@ func TestRulesDMPointer(t *testing.T) {
 	if sent.Text != "📩 Правила отправлены в ЛС с ботом @st_rules_bot." {
 		t.Fatalf("sent: %q", sent.Text)
 	}
-	blocked := RulesDMPointer(DMBlocked, "st_rules_bot")
-	wantBlocked := "🚫 Вы заблокировали бота, для доступа к правилам - разблокируйте его @st_rules_bot и введите команду еще раз."
-	if blocked.Text != wantBlocked {
+	if sent.Markup != nil {
+		t.Fatal("sent pointer must not carry a button")
+	}
+
+	start := RulesDMPointer(DMStartNeeded, "st_rules_bot")
+	if strings.Contains(start.Text, "/start") == false || strings.Contains(start.Text, "ничего писать не нужно") == false {
+		t.Fatalf("start hint must tell users to act in the DM: %q", start.Text)
+	}
+	if start.Markup == nil || len(start.Markup.InlineKeyboard) != 1 {
+		t.Fatal("start hint must carry a single open-bot button")
+	}
+	url := start.Markup.InlineKeyboard[0][0].URL
+	if url != "https://t.me/st_rules_bot?start=rules" {
+		t.Fatalf("button url: %q", url)
+	}
+
+	blocked := RulesDMPointer(DMBlocked, "@st_rules_bot")
+	if strings.Contains(blocked.Text, "@@") || blocked.Markup == nil {
 		t.Fatalf("blocked: %q", blocked.Text)
 	}
-	start := RulesDMPointer(DMStartNeeded, "st_rules_bot")
-	if start.Text != "✉️ Необходимо активировать бота @st_rules_bot командой /start." {
-		t.Fatalf("start: %q", start.Text)
-	}
+
 	noName := RulesDMPointer(DMStartNeeded, "")
-	if noName.Text != "✉️ Необходимо активировать бота командой /start." {
-		t.Fatalf("noName: %q", noName.Text)
+	if noName.Markup != nil || strings.Contains(noName.Text, "t.me") {
+		t.Fatalf("no username: no button expected: %+v", noName)
 	}
 	if got := RulesDMPointer(DMSent, "").Text; got != "📩 Правила отправлены в ЛС с ботом." {
 		t.Fatalf("sent noName: %q", got)
-	}
-	if got := RulesDMPointer(DMBlocked, "").Text; !strings.Contains(got, "разблокируйте его и введите") {
-		t.Fatalf("blocked noName: %q", got)
-	}
-	atName := RulesDMPointer(DMStartNeeded, "@st_rules_bot")
-	if strings.Contains(atName.Text, "@@") {
-		t.Fatalf("double @: %q", atName.Text)
 	}
 }
 

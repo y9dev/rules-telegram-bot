@@ -45,28 +45,28 @@ type Revision struct {
 	Changes []Change  `json:"changes"`
 }
 
-// DiffRules compares base (last published) with cur (current) positionally
-// and returns the list of changes in document order. Chapters/items only
-// present on one side are reported as added/removed as a whole.
+// DiffRules compares base (last published) with cur and returns the changes
+// in document order. Chapters and items are aligned by their content (title
+// or text) with an LCS, so inserting or deleting an entry does not turn every
+// later entry into a change. Unmatched entries between two anchors are paired
+// in order as renames or edits; the remainder are reported as added/removed.
 func DiffRules(base, cur Rules) []Change {
 	var out []Change
 	if base.Title != cur.Title {
 		out = append(out, Change{Kind: ChangeTitleChanged, Old: base.Title, New: cur.Title})
 	}
-	n := len(base.Chapters)
-	if len(cur.Chapters) > n {
-		n = len(cur.Chapters)
-	}
-	for i := 0; i < n; i++ {
+	for _, st := range alignSteps(len(base.Chapters), len(cur.Chapters), func(i, j int) bool {
+		return base.Chapters[i].Title == cur.Chapters[j].Title
+	}) {
 		switch {
-		case i >= len(base.Chapters):
-			ch := cur.Chapters[i]
-			out = append(out, Change{Kind: ChangeChapterAdded, ChapterNum: i + 1, ChapterTitle: ch.Title})
-		case i >= len(cur.Chapters):
-			ch := base.Chapters[i]
-			out = append(out, Change{Kind: ChangeChapterRemoved, ChapterNum: i + 1, ChapterTitle: ch.Title})
+		case st.b >= 0 && st.c >= 0:
+			out = append(out, diffChapter(st.c+1, base.Chapters[st.b], cur.Chapters[st.c])...)
+		case st.b >= 0:
+			ch := base.Chapters[st.b]
+			out = append(out, Change{Kind: ChangeChapterRemoved, ChapterNum: st.b + 1, ChapterTitle: ch.Title})
 		default:
-			out = append(out, diffChapter(i+1, base.Chapters[i], cur.Chapters[i])...)
+			ch := cur.Chapters[st.c]
+			out = append(out, Change{Kind: ChangeChapterAdded, ChapterNum: st.c + 1, ChapterTitle: ch.Title})
 		}
 	}
 	return out
@@ -86,26 +86,80 @@ func diffChapter(num int, base, cur Chapter) []Change {
 			ChapterTitle: cur.Title, Visible: cur.Visible,
 		})
 	}
-	n := len(base.Items)
-	if len(cur.Items) > n {
-		n = len(cur.Items)
-	}
-	for j := 0; j < n; j++ {
+	for _, st := range alignSteps(len(base.Items), len(cur.Items), func(i, j int) bool {
+		return base.Items[i].Text == cur.Items[j].Text
+	}) {
 		switch {
-		case j >= len(base.Items):
-			out = append(out, Change{Kind: ChangeItemAdded, ChapterNum: num, ItemNum: j + 1, ChapterTitle: cur.Title})
-		case j >= len(cur.Items):
-			out = append(out, Change{Kind: ChangeItemRemoved, ChapterNum: num, ItemNum: j + 1, ChapterTitle: cur.Title})
-		default:
-			bi, ci := base.Items[j], cur.Items[j]
+		case st.b >= 0 && st.c >= 0:
+			bi, ci := base.Items[st.b], cur.Items[st.c]
 			if bi.Text != ci.Text {
-				out = append(out, Change{Kind: ChangeItemTextChanged, ChapterNum: num, ItemNum: j + 1, ChapterTitle: cur.Title})
+				out = append(out, Change{Kind: ChangeItemTextChanged, ChapterNum: num, ItemNum: st.c + 1, ChapterTitle: cur.Title})
 			}
 			if bi.Visible != ci.Visible {
-				out = append(out, Change{Kind: ChangeItemVisibility, ChapterNum: num, ItemNum: j + 1, ChapterTitle: cur.Title, Visible: ci.Visible})
+				out = append(out, Change{Kind: ChangeItemVisibility, ChapterNum: num, ItemNum: st.c + 1, ChapterTitle: cur.Title, Visible: ci.Visible})
+			}
+		case st.b >= 0:
+			out = append(out, Change{Kind: ChangeItemRemoved, ChapterNum: num, ItemNum: st.b + 1, ChapterTitle: cur.Title})
+		default:
+			out = append(out, Change{Kind: ChangeItemAdded, ChapterNum: num, ItemNum: st.c + 1, ChapterTitle: cur.Title})
+		}
+	}
+	return out
+}
+
+// alignStep pairs an index of the base list with an index of the current
+// list; -1 marks the side that has no counterpart.
+type alignStep struct{ b, c int }
+
+// alignSteps aligns two sequences: equal entries (per eq) are matched by a
+// longest common subsequence; the unmatched entries between two matches are
+// paired in order, and any leftovers become single steps.
+func alignSteps(n, m int, eq func(i, j int) bool) []alignStep {
+	lcs := make([][]int, n+1)
+	for i := range lcs {
+		lcs[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if eq(i, j) {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else {
+				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
 			}
 		}
 	}
+	var out []alignStep
+	var gapB, gapC []int
+	flush := func() {
+		k := 0
+		for ; k < len(gapB) && k < len(gapC); k++ {
+			out = append(out, alignStep{gapB[k], gapC[k]})
+		}
+		for ; k < len(gapB); k++ {
+			out = append(out, alignStep{gapB[k], -1})
+		}
+		for k = len(gapB); k < len(gapC); k++ {
+			out = append(out, alignStep{-1, gapC[k]})
+		}
+		gapB, gapC = gapB[:0], gapC[:0]
+	}
+	i, j := 0, 0
+	for i < n || j < m {
+		switch {
+		case i < n && j < m && eq(i, j) && lcs[i][j] == lcs[i+1][j+1]+1:
+			flush()
+			out = append(out, alignStep{i, j})
+			i++
+			j++
+		case i < n && (j >= m || lcs[i+1][j] >= lcs[i][j+1]):
+			gapB = append(gapB, i)
+			i++
+		default:
+			gapC = append(gapC, j)
+			j++
+		}
+	}
+	flush()
 	return out
 }
 

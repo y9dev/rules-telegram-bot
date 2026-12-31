@@ -77,7 +77,11 @@ func (h *Handler) renderSearchResults(ctx context.Context, chatID int64, msgID i
 		h.sendOrEdit(ctx, chatID, msgID, sendNew, m.Text, m.Markup)
 		return
 	}
-	hits := rules.Search(r, query)
+	m := i18n.SearchResultsList(query, searchHitViews(rules.Search(r, query)), owner)
+	h.sendOrEdit(ctx, chatID, msgID, sendNew, m.Text, m.Markup)
+}
+
+func searchHitViews(hits []rules.Hit) []i18n.SearchHitView {
 	views := make([]i18n.SearchHitView, len(hits))
 	for i, hit := range hits {
 		views[i] = i18n.SearchHitView{
@@ -86,8 +90,7 @@ func (h *Handler) renderSearchResults(ctx context.Context, chatID int64, msgID i
 			ChapterTitle: hit.ChapterTitle, Text: hit.Text,
 		}
 	}
-	m := i18n.SearchResultsList(query, views, owner)
-	h.sendOrEdit(ctx, chatID, msgID, sendNew, m.Text, m.Markup)
+	return views
 }
 
 // renderRuleItem shows exactly one visible item (opened from search).
